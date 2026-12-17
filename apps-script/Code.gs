@@ -22,7 +22,7 @@ var CONFIG = {
   // Bumped whenever this file changes. Open the web app URL in a browser to
   // see which version is actually deployed — the editor's "Deploy" button
   // keeps serving the old snapshot unless you pick Version: "New version".
-  VERSION: '5.5',
+  VERSION: '5.6',
 
   QUEUE_FIRST_PAGE: 60,     // shown immediately
   QUEUE_PAGE: 150,          // fetched in the background afterwards
@@ -672,9 +672,24 @@ function getFolders(date) {
   return { ok: true, data: Object.keys(photoFolders(date)) };
 }
 
-/** Map _id -> [{fileId, name}] for the images of one folder type. Cached 6 h. */
+/**
+ * Map _id -> [{fileId, name}] for the images of one folder type. Cached 6 h.
+ *
+ * Filenames are "<CITY>_<STORE>_<VISIT ID>[_2|_3].<ext>" — the 2nd and 3rd photo
+ * of a category carry a _N suffix. The visit id must therefore be matched as the
+ * digits BEFORE that optional suffix: requiring 5+ digits immediately before the
+ * extension silently dropped every suffixed file, because "_2.jpg" ends in one
+ * digit, not five. That hid about a third of all photos from QC — 1,587 of 4,966
+ * across 2026-12-11..15 — with no error anywhere, since an unmatched file is
+ * simply absent from the map rather than reported.
+ *
+ * Each visit's photos are ordered by that suffix, so index 0 is the primary
+ * photo the viewer opens and _2 / _3 follow it in the thumbnail strip.
+ */
 function imageMap(date, folderType) {
-  var key = 'imgs3|' + dateGen(date) + '|' + date + '|' + folderType;
+  // key bumped to imgs4 so the 6 h caches holding the old, truncated maps are
+  // not served after this fix
+  var key = 'imgs4|' + dateGen(date) + '|' + date + '|' + folderType;
   var hit = cacheGetBig(key);
   if (hit) { try { return JSON.parse(hit); } catch (e) { /* rebuild */ } }
 
@@ -682,9 +697,14 @@ function imageMap(date, folderType) {
   if (!folders[folderType]) throw new Error('Folder "' + folderType + '" not found for ' + date);
   var map = {};
   driveList(folders[folderType]).forEach(function (f) {
-    var m = f.name.match(/(\d{5,})\s*(?:\(\d+\))?\.[A-Za-z]+$/);
+    var m = f.name.match(/_(\d{5,})(?:_(\d+))?\s*(?:\(\d+\))?\.[A-Za-z]+$/);
     if (!m) return;
-    (map[m[1]] = map[m[1]] || []).push({ fileId: f.id, name: f.name });
+    var id = m[1];
+    (map[id] = map[id] || []).push({ fileId: f.id, name: f.name, n: m[2] ? Number(m[2]) : 1 });
+  });
+  Object.keys(map).forEach(function (id) {
+    map[id].sort(function (a, b) { return a.n - b.n; });
+    map[id].forEach(function (x) { delete x.n; });   // keep the cached payload lean
   });
   cachePutBig(key, JSON.stringify(map), cacheTtl(date));
   return map;
