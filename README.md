@@ -383,6 +383,26 @@ resumable, working through the source in row chunks
 (`CONFIG.REPORT_CHUNK_CELLS`). Rebuilding reuses the same file, so shared links
 keep working.
 
+### Every photo of a visit
+
+A category's 2nd and 3rd photo are named `..._2.jpg` / `..._3.jpg`, so
+`imageMap()` matches the visit id as the digits **before** that optional suffix.
+Matching the digits immediately before the extension instead — as it did until
+v5.6 — dropped every suffixed file, because `_2.jpg` ends in one digit, not five.
+
+That hid about a third of all photos from QC: 1,587 of 4,966 across
+2026-12-11..15. `STORES PHOTOS` was worst, at 668 files over 334 visits — exactly
+half, the second shot of every visit, never shown. Nothing reported it, because
+an unmatched file is simply absent from the map rather than raised.
+
+Each visit's photos are sorted by that suffix, so index 0 is the primary photo
+the viewer opens and `_2` / `_3` follow in the thumbnail strip — the strip
+`app.js` already had, which could never appear while the backend sent one image.
+
+The cache key moved `imgs3` → `imgs4` with the fix, so the six-hour caches
+holding truncated maps were not served afterwards. Bump it again if this
+matching ever changes.
+
 ## Performance notes
 
 The backend is tuned for a ~400-row × ~400-column Kobo sheet and ~900 photos
