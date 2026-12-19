@@ -4,7 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PEP MA QC Portal</title>
-<link rel="stylesheet" href="css/styles.css?v=16">
+<!-- The two hosts every photo and every API call goes to. Opening the TLS
+     connection up front saves about 0.3 s on the first photo of a session. -->
+<link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin>
+<link rel="preconnect" href="https://script.google.com">
+<link rel="stylesheet" href="css/styles.css?v=17">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
 </head>
 <body>
@@ -145,8 +149,8 @@
 </div>
 
 <!-- bump ?v= on every release so browsers never run a stale cached script -->
-<script src="js/config.js?v=16"></script>
-<script src="js/api.js?v=16"></script>
-<script src="js/app.js?v=16"></script>
+<script src="js/config.js?v=17"></script>
+<script src="js/api.js?v=17"></script>
+<script src="js/app.js?v=17"></script>
 </body>
 </html>

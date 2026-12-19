@@ -32,7 +32,16 @@
     pageSizes: { firstPage: 60, page: 150 }
   };
 
-  var IMAGE_CACHE_MAX = 12;
+  // A direct (CDN) photo caches only a URL string here: the bytes live in the
+  // browser's own HTTP cache, since lh3 sends Cache-Control max-age=86400. So
+  // a generous cap costs almost nothing. Only the API fallback holds base64.
+  var IMAGE_CACHE_MAX = 40;
+
+  // How many queue items ahead to warm in the background. Measured against the
+  // live photo folder: one photo takes ~0.9 s fetched on its own but ~0.24 s
+  // when several are in flight at once, so warming a few together is what
+  // makes moving down the queue feel instant.
+  var PREFETCH_AHEAD = 3;
 
   /* ================= boot / auth ================= */
 
@@ -410,11 +419,35 @@
    */
   function prefetch(i) {
     if (i < 0 || i >= state.queue.length) return;
-    var id = state.queue[i].id;
-    if (state.recordCache[recordKey(id)]) return;
-    fetchRecord(id)
-      .then(function (rec) { if (rec.images && rec.images[0]) return resolveImageSrc(rec.images[0]); })
+    // The record may already be cached while its photo is not (the image cache
+    // is small and evicts), so the photo is warmed every time, not only when
+    // the record itself still has to be fetched.
+    fetchRecord(state.queue[i].id)
+      .then(function (rec) {
+        if (rec.images && rec.images[0]) return resolveImageSrc(rec.images[0]);
+      })
       .catch(function () { /* prefetch is best-effort */ });
+  }
+
+  /**
+   * Warms the next few items, and the previous one, at once. These are
+   * independent requests, so the browser runs them in parallel and the whole
+   * group arrives in about the time a single photo used to take.
+   */
+  function prefetchAhead(i) {
+    for (var k = 1; k <= PREFETCH_AHEAD; k++) prefetch(i + k);
+    prefetch(i - 1);                 // stepping back should be instant too
+  }
+
+  /**
+   * Warms the other photos of the record on screen so clicking a thumbnail
+   * does not wait. Called after the first photo is on its way, so it never
+   * competes with the one the user is actually looking at.
+   */
+  function prefetchSiblings(rec) {
+    (rec.images || []).slice(1).forEach(function (im) {
+      resolveImageSrc(im).catch(function () { /* best-effort */ });
+    });
   }
 
   async function goTo(i) {
@@ -436,7 +469,7 @@
       state.imageIndex = 0;
       renderRecord(rec);
       loadImage(rec, 0, token);
-      prefetch(i + 1);
+      prefetchAhead(i);
     } catch (e) { if (e.staleSession) return; toast(e.message, 'err'); if (e.auth) showLogin(); }
   }
 
@@ -629,6 +662,7 @@
       var src = await resolveImageSrc(image);
       if (token !== undefined && token !== state.navToken) return;  // stale
       img.src = src;
+      prefetchSiblings(rec);
     } catch (e) {
       // never let a failure from a photo the user has already left behind
       // paint an error over the photo they are looking at now

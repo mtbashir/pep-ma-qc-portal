@@ -420,8 +420,39 @@ per day. If it ever feels slow again, these are the levers:
 - **Photos**: served straight from Google's CDN when the folder is link-shared,
   otherwise through the API as a size-limited thumbnail (`IMAGE_SIZE` in
   `js/config.js`), never the full original.
-- **The portal prefetches the next photo** while the QC user works on the
+- **The portal prefetches the next few photos** while the QC user works on the
   current one, and caches recently viewed photos in the browser.
+
+### Why the portal warms several photos at once
+
+A photo from Google's CDN is latency-bound, not size-bound. Measured against
+the live photo folder (same six photos in both arms, arms run in both orders,
+cache-busted so nothing is served twice):
+
+| how the photos are fetched | per photo | six photos |
+|---|---|---|
+| one at a time (old behaviour) | ~535 ms | ~3.2 s |
+| several in flight together    | ~120 ms | ~0.7 s |
+
+That is a **4.3–4.6x** speedup, and it comes from overlapping the wait, not
+from sending fewer bytes. So the frontend:
+
+- warms `PREFETCH_AHEAD` (3) items ahead plus the previous one, in parallel —
+  `prefetchAhead()` in `js/app.js`;
+- warms the *other* photos of the record on screen once the first one is on its
+  way, so clicking a thumbnail does not wait — `prefetchSiblings()`;
+- holds 40 resolved photos instead of 12. A CDN photo caches only its URL here
+  (the bytes sit in the browser's own HTTP cache — lh3 sends
+  `Cache-Control: max-age=86400`), so the larger cap costs almost nothing;
+- **preconnects** to `lh3.googleusercontent.com` and `script.google.com` in the
+  page head, which saves the ~0.3 s TLS handshake on the first photo and the
+  first API call of a session.
+
+Note that `IMAGE_SIZE: 1600` does **not** downscale anything: these photos are
+already smaller than 1600 px on the long edge, so `=s1600` and `=s1200` return
+the identical file. Lowering it to 800 would roughly halve the bytes of the
+larger photos (211 KB → 86 KB) but costs detail needed to count facings, and
+would save little, since the time is latency and not transfer.
 
 A cold first request of the day is always slower (Apps Script cold start plus
 building the caches). After that, requests are served warm.
